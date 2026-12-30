@@ -7,7 +7,11 @@ module Bundler
 
     # A gem in the bundle that doesn't allow the upgrade. +needs+ maps the names
     # it holds back to the Gem::Requirement it has on them.
-    Blocker = Struct.new(:name, :version, :needs, :unlocked_by, :status)
+    # +fork+ names a maintained fork that allows it, when no release of the gem does.
+    Blocker = Struct.new(:name, :version, :needs, :unlocked_by, :status, :fork)
+
+    # Gems that stopped releasing, and the fork that carries on.
+    FORKS = { "annotate" => "annotaterb", "apartment" => "ros-apartment" }.freeze
 
     Result = Struct.new(:target, :status, :blockers, :gemfile, :ruby)
 
@@ -84,17 +88,23 @@ module Bundler
         end
       end
 
-      # The first newer release that allows every move.
+      # The first newer release that allows every move, or else a fork that does.
       def unlock(name, spec, moves)
         releases = @releases.call(name)
         return [nil, :unknown] unless releases
 
-        newer = releases.select { |release| release.version > spec.version && !release.version.prerelease? }
-        allowing = newer.sort_by(&:version).select do |release|
+        found = first_allowing(releases.select { |release| release.version > spec.version }, moves)
+        return [found, :released] if found
+
+        fork = FORKS[name]
+        [nil, :none, (fork if fork && first_allowing(@releases.call(fork) || [], moves))]
+      end
+
+      def first_allowing(releases, moves)
+        allowing = releases.reject { |release| release.version.prerelease? }.sort_by(&:version).select do |release|
           release.dependencies.all? { |dep, req| !moves.key?(dep) || allows?(req, moves[dep]) }
         end
-        found = allowing.find { |release| runs_here?(release) } || allowing.first
-        [found, found ? :released : :none]
+        allowing.find { |release| runs_here?(release) } || allowing.first
       end
 
       def gemfile_limits(moves)

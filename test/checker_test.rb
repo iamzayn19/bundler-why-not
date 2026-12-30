@@ -59,6 +59,19 @@ class CheckerTest < Minitest::Test
     assert_equal ["jwt"], result.ruby.keys
   end
 
+  def test_suggests_a_fork_only_when_it_allows_the_upgrade
+    stuck = release("3.2.0", "activerecord" => "< 8.0")
+    index = { "activerecord" => [release("7.2.0"), release("8.1.0")], "annotate" => [stuck] }
+    fork_for = lambda do |requirement|
+      check("activerecord", "8.1",
+            locked: { "activerecord" => release("7.2.0"), "annotate" => stuck },
+            index: index.merge("annotaterb" => [release("4.0", "activerecord" => requirement)])).blockers.first.fork
+    end
+
+    assert_equal "annotaterb", fork_for.call(">= 6.0")
+    assert_nil fork_for.call("< 8.0")
+  end
+
   def test_a_blocker_without_known_releases
     result = check("jwt", "3", locked: { "jwt" => release("2.9.0"), "fork" => release("1.0", "jwt" => "~> 2.0") },
                                index: { "jwt" => JWT.map { release(_1) } })

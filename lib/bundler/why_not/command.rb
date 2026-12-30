@@ -87,7 +87,7 @@ module Bundler
       def advice(blocker)
         case blocker.status
         when :unknown then "can't look up its releases (git, path or unreachable source)"
-        when :none then "no release allows it yet"
+        when :none then "no release allows it yet#{", try its maintained fork #{blocker.fork}" if blocker.fork}"
         else
           release = blocker.unlocked_by
           ruby = " (needs Ruby #{release.ruby})" unless release.ruby.satisfied_by?(Gem.ruby_version)

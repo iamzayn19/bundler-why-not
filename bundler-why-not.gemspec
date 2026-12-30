@@ -2,7 +2,7 @@
 
 Gem::Specification.new do |spec|
   spec.name = "bundler-why-not"
-  spec.version = "0.1.0"
+  spec.version = "0.2.0"
   spec.authors = ["Muhammad Zain Ul Abidin"]
   spec.summary = "Shows which gems block an upgrade, and which release unblocks it"
   spec.description = "A Bundler plugin. `bundle why-not rails 8.1` lists the gems in your Gemfile.lock " \

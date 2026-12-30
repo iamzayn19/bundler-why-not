@@ -9,8 +9,11 @@ rails 8.1.4.1 is blocked by:
   acts-as-taggable-on 10.0.0 needs activerecord >= 6.1, < 7.2
     allowed from acts-as-taggable-on 13.0.0
   annotate 3.2.0 needs activerecord >= 3.2, < 8.0
-    no release allows it yet
+    no release allows it yet, try its maintained fork annotaterb
 ```
+
+When a gem has stopped releasing and a maintained fork allows the upgrade, it names the fork. Know one
+that's missing? Add it to `FORKS` in [checker.rb](lib/bundler/why_not/checker.rb).
 
 It also tells you when your Gemfile or your Ruby version is what's in the way.
 
