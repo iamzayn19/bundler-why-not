@@ -85,7 +85,8 @@ module Bundler
 
       def describe(blocker)
         needs = blocker.needs.map { |dep, req| "#{dep} #{req}" }.join(" and ")
-        "#{blocker.name} #{blocker.version} needs #{needs}\n    #{advice(blocker)}"
+        via = " (via #{blocker.via.join(" > ")})" if blocker.via.any?
+        "#{blocker.name} #{blocker.version} needs #{needs}#{via}\n    #{advice(blocker)}"
       end
 
       def advice(blocker)
@@ -98,7 +99,8 @@ module Bundler
         else
           release = blocker.unlocked_by
           ruby = " (needs Ruby #{release.ruby})" unless release.ruby.satisfied_by?(Gem.ruby_version)
-          "allowed from #{blocker.name} #{release.version}#{ruby}#{" on the gem server (yours is from git)" if git}"
+          pin = ", but your Gemfile asks for #{blocker.name} #{blocker.pin}" if blocker.pin
+          "allowed from #{blocker.name} #{release.version}#{ruby}#{" on the gem server (yours is from git)" if git}#{pin}"
         end
       end
     end

@@ -8,7 +8,9 @@ module Bundler
     # A gem in the bundle that doesn't allow the upgrade. +needs+ maps the names
     # it holds back to the Gem::Requirement it has on them.
     # +fork+ names a maintained fork that allows it, when no release of the gem does.
-    Blocker = Struct.new(:name, :version, :needs, :unlocked_by, :status, :fork)
+    # +pin+ is the Gemfile requirement that rules out +unlocked_by+, and +via+ the
+    # gems that bring it in, starting from the Gemfile.
+    Blocker = Struct.new(:name, :version, :needs, :unlocked_by, :status, :fork, :pin, :via, keyword_init: true)
 
     # Gems that stopped releasing, and the fork that carries on.
     FORKS = { "annotate" => "annotaterb", "apartment" => "ros-apartment" }.freeze
@@ -84,20 +86,45 @@ module Bundler
       def blockers(moves)
         @locked.reject { |name, _| moves.key?(name) }.filter_map do |name, spec|
           needs = spec.dependencies.select { |dep, req| moves.key?(dep) && !allows?(req, moves[dep]) }
-          Blocker.new(name, spec.version, needs, *unlock(name, spec, moves)) unless needs.empty?
+          next if needs.empty?
+
+          Blocker.new(name: name, version: spec.version, needs: needs, via: via(name), **unlock(name, spec, moves))
         end
       end
 
+      # The shortest path from the Gemfile to a gem, without the gem itself.
+      def via(name)
+        paths = @gemfile.to_h { |dep, _| [dep, []] }
+        queue = paths.keys
+        while (current = queue.shift)
+          return paths[current] if current == name
+
+          (@locked[current]&.dependencies || {}).each_key do |dep|
+            next if paths.key?(dep)
+
+            paths[dep] = [*paths[current], current]
+            queue << dep
+          end
+        end
+        []
+      end
+
       # The first newer release that allows every move, or else a fork that does.
+      # One the Gemfile accepts wins over one it doesn't.
       def unlock(name, spec, moves)
         releases = @releases.call(name)
-        return [nil, :unknown] unless releases
+        return { status: :unknown } unless releases
 
-        found = first_allowing(releases.select { |release| release.version > spec.version }, moves)
-        return [found, :released] if found
+        newer = releases.select { |release| release.version > spec.version }
+        pin = @gemfile.fetch(name, Gem::Requirement.default)
+        found = first_allowing(newer.select { |release| pin.satisfied_by?(release.version) }, moves)
+        return { status: :released, unlocked_by: found } if found
+
+        found = first_allowing(newer, moves)
+        return { status: :released, unlocked_by: found, pin: pin } if found
 
         fork = FORKS[name]
-        [nil, :none, (fork if fork && first_allowing(@releases.call(fork) || [], moves))]
+        { status: :none, fork: (fork if fork && first_allowing(@releases.call(fork) || [], moves)) }
       end
 
       def first_allowing(releases, moves)

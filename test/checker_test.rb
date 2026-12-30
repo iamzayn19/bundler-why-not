@@ -72,6 +72,30 @@ class CheckerTest < Minitest::Test
     assert_nil fork_for.call("< 8.0")
   end
 
+  def test_reports_a_gemfile_pin_only_when_it_rules_out_every_fix
+    auth = [release("1.0", "jwt" => "~> 2.0"), release("1.1", "jwt" => ">= 2"), release("1.2", "jwt" => ">= 2")]
+    blocker_for = lambda do |pin|
+      check("jwt", "3", gemfile: { "auth" => pin }, locked: { "jwt" => release("2.9.0"), "auth" => auth.first },
+                        index: { "jwt" => JWT.map { release(_1) }, "auth" => auth }).blockers.first
+    end
+
+    assert_equal "= 1.0", blocker_for.call("= 1.0").pin.to_s
+    assert_nil blocker_for.call(">= 1.0").pin
+    assert_nil blocker_for.call("!= 1.1").pin
+    assert_equal "1.2", blocker_for.call("!= 1.1").unlocked_by.version.to_s
+  end
+
+  def test_shows_what_brings_a_blocker_in
+    locked = { "jwt" => release("2.9.0"), "auth" => release("1.0", "jwt" => "~> 2.0"),
+               "login" => release("1.0", "auth" => ">= 0", "login" => ">= 0"), "app" => release("1.0", "login" => ">= 0") }
+    via = lambda do |gemfile|
+      check("jwt", "3", gemfile: gemfile, locked: locked, index: { "jwt" => JWT.map { release(_1) } }).blockers.first.via
+    end
+
+    assert_equal %w[app login], via.call("app" => ">= 0")
+    assert_empty via.call("app" => ">= 0", "auth" => ">= 0")
+  end
+
   def test_a_blocker_without_known_releases
     result = check("jwt", "3", locked: { "jwt" => release("2.9.0"), "fork" => release("1.0", "jwt" => "~> 2.0") },
                                index: { "jwt" => JWT.map { release(_1) } })

@@ -15,7 +15,8 @@ rails 8.1.4.1 is blocked by:
 When a gem has stopped releasing and a maintained fork allows the upgrade, it names the fork. Know one
 that's missing? Add it to `FORKS` in [checker.rb](lib/bundler/why_not/checker.rb).
 
-It also tells you when your Gemfile or your Ruby version is what's in the way.
+It also tells you when your Gemfile or your Ruby version is what's in the way, including a version you
+pinned on a blocking gem. A gem you don't list yourself shows what brings it in, like `(via devise)`.
 
 ## Install
 
