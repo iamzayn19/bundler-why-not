@@ -50,11 +50,15 @@ module Bundler
         @releases[name] = sources_for(name).lazy.map { |uri| fetch(uri, name) }.find(&:any?)
       end
 
-      # The remotes the gem was locked from. A git or path gem has none.
+      # The remotes the gem was locked from. A git gem is looked up on the default
+      # one, where it's usually released too. A path gem has none.
       def sources_for(name)
-        source = @specs[name] ? @specs[name].source : Bundler.definition.send(:sources).global_rubygems_source
+        source = @specs[name]&.source
+        source = Bundler.definition.send(:sources).global_rubygems_source if source.nil? || git?(name)
         source.instance_of?(Source::Rubygems) ? source.remotes : []
       end
+
+      def git?(name) = @specs[name]&.source.instance_of?(Source::Git)
 
       def fetch(uri, name)
         @indexes ||= {}
@@ -85,13 +89,16 @@ module Bundler
       end
 
       def advice(blocker)
+        git = git?(blocker.name)
         case blocker.status
-        when :unknown then "can't look up its releases (git, path or unreachable source)"
-        when :none then "no release allows it yet#{", try its maintained fork #{blocker.fork}" if blocker.fork}"
+        when :unknown then "can't look up its releases (#{git ? "from git, not on the gem server" : "path or unreachable source"})"
+        when :none
+          fork = ", try its maintained fork #{blocker.fork}" if blocker.fork
+          "no release allows it yet#{fork}#{" (yours is from git, check the repo for newer commits)" if git}"
         else
           release = blocker.unlocked_by
           ruby = " (needs Ruby #{release.ruby})" unless release.ruby.satisfied_by?(Gem.ruby_version)
-          "allowed from #{blocker.name} #{release.version}#{ruby}"
+          "allowed from #{blocker.name} #{release.version}#{ruby}#{" on the gem server (yours is from git)" if git}"
         end
       end
     end

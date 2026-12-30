@@ -43,7 +43,8 @@ It reads `Gemfile.lock` and the gem index, and changes nothing.
 - It follows the newest matching release of each gem. It is not a full resolver, so run
   `bundle update` to confirm the upgrade.
 - "Allowed from" looks only at the gems being upgraded. That release can bring limits of its own.
-- For gems from git or a path it names the blocker, but can't look up its releases.
+- For a gem from git it checks the releases of that name on the gem server, not newer commits in the repo.
+- For a gem from a path it names the blocker, but can't look up its releases.
 
 ## License
 
