@@ -7,13 +7,10 @@ module Bundler
 
     # A gem in the bundle that doesn't allow the upgrade. +needs+ maps the names
     # it holds back to the Gem::Requirement it has on them.
-    # +fork+ names a maintained fork that allows it, when no release of the gem does.
+    # +similar+ names other gems that allow it, when no release of this one does.
     # +pin+ is the Gemfile requirement that rules out +unlocked_by+, and +via+ the
     # gems that bring it in, starting from the Gemfile.
-    Blocker = Struct.new(:name, :version, :needs, :unlocked_by, :status, :fork, :pin, :via, keyword_init: true)
-
-    # Gems that stopped releasing, and the fork that carries on.
-    FORKS = { "annotate" => "annotaterb", "apartment" => "ros-apartment" }.freeze
+    Blocker = Struct.new(:name, :version, :needs, :unlocked_by, :status, :similar, :pin, :via, keyword_init: true)
 
     Result = Struct.new(:target, :status, :blockers, :gemfile, :ruby)
 
@@ -22,11 +19,13 @@ module Bundler
       # locked:: { name => Release } from Gemfile.lock
       # gemfile:: { name => Gem::Requirement } from the Gemfile
       # releases:: callable, name => [Release], nil when they can't be looked up
-      def initialize(locked:, gemfile:, ruby:, releases:)
+      # similar:: callable, name => names of gems like it, best first
+      def initialize(locked:, gemfile:, ruby:, releases:, similar:)
         @locked = locked
         @gemfile = gemfile
         @ruby = ruby
         @releases = releases
+        @similar = similar
       end
 
       def call(name, wanted = nil)
@@ -109,7 +108,7 @@ module Bundler
         []
       end
 
-      # The first newer release that allows every move, or else a fork that does.
+      # The first newer release that allows every move, or else similar gems that do.
       # One the Gemfile accepts wins over one it doesn't.
       def unlock(name, spec, moves)
         releases = @releases.call(name)
@@ -123,13 +122,26 @@ module Bundler
         found = first_allowing(newer, moves)
         return { status: :released, unlocked_by: found, pin: pin } if found
 
-        fork = FORKS[name]
-        { status: :none, fork: (fork if fork && first_allowing(@releases.call(fork) || [], moves)) }
+        { status: :none, similar: similar(name, moves) }
+      end
+
+      # Gems that build on the same thing and whose latest release allows every move.
+      # One that depends on the blocker is an add-on to it, not a replacement.
+      def similar(name, moves)
+        @similar.call(name).lazy.reject { |other| @locked.key?(other) || moves.key?(other) }.select do |other|
+          latest = matching(other, Gem::Requirement.default).last
+          latest && runs_here?(latest) && !latest.dependencies.key?(name) &&
+            latest.dependencies.any? { |dep, _| moves.key?(dep) } && allows_moves?(latest, moves)
+        end.first(3)
+      end
+
+      def allows_moves?(release, moves)
+        release.dependencies.all? { |dep, req| !moves.key?(dep) || allows?(req, moves[dep]) }
       end
 
       def first_allowing(releases, moves)
         allowing = releases.reject { |release| release.version.prerelease? }.sort_by(&:version).select do |release|
-          release.dependencies.all? { |dep, req| !moves.key?(dep) || allows?(req, moves[dep]) }
+          allows_moves?(release, moves)
         end
         allowing.find { |release| runs_here?(release) } || allowing.first
       end

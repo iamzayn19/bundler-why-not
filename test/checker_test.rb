@@ -10,9 +10,10 @@ class CheckerTest < Minitest::Test
 
   def requirements(deps) = deps.transform_values { |req| Gem::Requirement.new(req) }
 
-  def check(name, wanted = nil, locked:, index:, gemfile: {})
+  def check(name, wanted = nil, locked:, index:, gemfile: {}, similar: [])
     Bundler::WhyNot::Checker.new(
-      locked: locked, gemfile: requirements(gemfile), ruby: Gem::Version.new("3.4.0"), releases: index.method(:[])
+      locked: locked, gemfile: requirements(gemfile), ruby: Gem::Version.new("3.4.0"), releases: index.method(:[]),
+      similar: ->(_) { similar }
     ).call(name, wanted)
   end
 
@@ -59,17 +60,19 @@ class CheckerTest < Minitest::Test
     assert_equal ["jwt"], result.ruby.keys
   end
 
-  def test_suggests_a_fork_only_when_it_allows_the_upgrade
+  def test_suggests_similar_gems_that_could_replace_the_blocker
     stuck = release("3.2.0", "activerecord" => "< 8.0")
-    index = { "activerecord" => [release("7.2.0"), release("8.1.0")], "annotate" => [stuck] }
-    fork_for = lambda do |requirement|
-      check("activerecord", "8.1",
-            locked: { "activerecord" => release("7.2.0"), "annotate" => stuck },
-            index: index.merge("annotaterb" => [release("4.0", "activerecord" => requirement)])).blockers.first.fork
-    end
+    index = { "activerecord" => [release("7.2.0"), release("8.1.0")], "annotate" => [stuck],
+              "annotaterb" => [release("4.0", "activerecord" => ">= 6.0")],
+              "stuck-too" => [release("1.0", "activerecord" => "< 8.0")],
+              "add-on" => [release("1.0", "activerecord" => ">= 6.0", "annotate" => ">= 3")],
+              "unrelated" => [release("1.0")],
+              "needs-new-ruby" => [release("1.0", { "activerecord" => ">= 6.0" }, ">= 4.0")],
+              "in-bundle" => [release("1.0", "activerecord" => ">= 6.0")] }
+    result = check("activerecord", "8.1", index: index, similar: index.keys - ["annotate"],
+                   locked: { "activerecord" => release("7.2.0"), "annotate" => stuck, "in-bundle" => index["in-bundle"].first })
 
-    assert_equal "annotaterb", fork_for.call(">= 6.0")
-    assert_nil fork_for.call("< 8.0")
+    assert_equal ["annotaterb"], result.blockers.first.similar
   end
 
   def test_reports_a_gemfile_pin_only_when_it_rules_out_every_fix
